@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: hydroroot-backend
+    runtime: node
+    rootDir: backend
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: hydroroot-sqlite-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_PATH
+        value: /data/irrigation.db
+      - key: SYNC_ADMIN_FROM_ENV
+        value: "false"
+      - key: SEED_DEMO_DATA
+        value: "true"
+      - key: ADMIN_NAME
+        value: System Administrator
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DEVICE_API_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
