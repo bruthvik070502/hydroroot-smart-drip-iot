@@ -23,8 +23,11 @@ export function AnalyticsPage() {
   const [zoneFilter, setZoneFilter] = useState('all');
   const [triggerFilter, setTriggerFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+
+  const PAGE_SIZE = 25;
 
   useEffect(() => {
     document.title = 'Analytics & Logs | HydroRoot SmartDrip';
@@ -35,7 +38,7 @@ export function AnalyticsPage() {
   const loadLogs = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await telemetryApi.logs({ zone_id: zoneFilter, trigger_type: triggerFilter, search, limit: 30 });
+      const res = await telemetryApi.logs({ zone_id: zoneFilter, trigger_type: triggerFilter, search, page, limit: PAGE_SIZE });
       setLogs(res.logs);
       setTotal(res.total);
     } catch {
@@ -43,12 +46,27 @@ export function AnalyticsPage() {
     } finally {
       setLoading(false);
     }
-  }, [zoneFilter, triggerFilter, search]);
+  }, [zoneFilter, triggerFilter, search, page]);
 
   useEffect(() => {
     const t = window.setTimeout(loadLogs, 180);
     return () => window.clearTimeout(t);
   }, [loadLogs]);
+
+  const handleZoneFilterChange = (val: string) => {
+    setZoneFilter(val);
+    setPage(1);
+  };
+
+  const handleTriggerFilterChange = (val: string) => {
+    setTriggerFilter(val);
+    setPage(1);
+  };
+
+  const handleSearchChange = (val: string) => {
+    setSearch(val);
+    setPage(1);
+  };
 
   const handleExportCsv = async () => {
     setExporting(true);
@@ -78,7 +96,10 @@ export function AnalyticsPage() {
     setZoneFilter('all');
     setTriggerFilter('all');
     setSearch('');
+    setPage(1);
   };
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
@@ -140,7 +161,7 @@ export function AnalyticsPage() {
           <select
             aria-label="Filter logs by zone"
             value={zoneFilter}
-            onChange={e => setZoneFilter(e.target.value)}
+            onChange={e => handleZoneFilterChange(e.target.value)}
             className="rounded-xl border border-[#DDD1C2] bg-[#FFFDFA] px-3 py-2 text-xs font-medium text-[#2E2622]"
           >
             <option value="all">All Zones</option>
@@ -149,7 +170,7 @@ export function AnalyticsPage() {
           <select
             aria-label="Filter logs by trigger type"
             value={triggerFilter}
-            onChange={e => setTriggerFilter(e.target.value)}
+            onChange={e => handleTriggerFilterChange(e.target.value)}
             className="rounded-xl border border-[#DDD1C2] bg-[#FFFDFA] px-3 py-2 text-xs font-medium text-[#2E2622]"
           >
             <option value="all">All Triggers</option>
@@ -163,7 +184,7 @@ export function AnalyticsPage() {
             <input
               type="text"
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={e => handleSearchChange(e.target.value)}
               placeholder="Search notes or action..."
               className="rounded-xl border border-[#DDD1C2] bg-[#FFFDFA] pl-8 pr-3 py-2 text-xs text-[#1F1916]"
             />
@@ -216,6 +237,21 @@ export function AnalyticsPage() {
               </tbody>
             </table>
           </div>
+          {total > PAGE_SIZE && (
+            <div className="flex items-center justify-between border-t border-[#EFE6DA] bg-[#FAF7F2] px-4 py-3 text-xs text-[#5C524B]">
+              <span>
+                Page <strong className="text-[#1F1916]">{page}</strong> of <strong className="text-[#1F1916]">{totalPages}</strong> ({total} total logs)
+              </span>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>
+                  Previous
+                </Button>
+                <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage(p => Math.min(totalPages, p + 1))}>
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </Card>
       )}
     </div>

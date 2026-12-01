@@ -1,10 +1,17 @@
 node_modules/
 dist/
+build/
 .env
 .env.*
 !.env.example
+*.pem
+*.key
 .vercel
 backend/data/*.db
 backend/data/*.db-wal
 backend/data/*.db-shm
 *.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db

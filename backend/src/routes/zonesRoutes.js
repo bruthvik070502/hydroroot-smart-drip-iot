@@ -166,9 +166,9 @@ router.patch('/:zoneId', requireAuth, requireRole('admin', 'operator', 'agronomi
     return sendError(res, 422, 'VALIDATION_ERROR', parsed.error.errors[0].message);
   }
   const d = parsed.data;
-  if (req.user.role === 'agronomist' && (d.name !== undefined || d.crop_type !== undefined)) {
-    // Agronomist can tune thresholds and mode
-  }
+  const allowMetadataEdit = req.user.role === 'admin' || req.user.role === 'operator';
+  const nextName = allowMetadataEdit ? (d.name ?? zone.name) : zone.name;
+  const nextCrop = allowMetadataEdit ? (d.crop_type ?? zone.crop_type) : zone.crop_type;
 
   const nextMin = d.min_threshold !== undefined ? d.min_threshold : zone.min_threshold;
   const nextTarget = d.target_threshold !== undefined ? d.target_threshold : zone.target_threshold;
@@ -193,8 +193,8 @@ router.patch('/:zoneId', requireAuth, requireRole('admin', 'operator', 'agronomi
         mode = ?, state = ?, updated_at = ?
     WHERE id = ?
   `).run(
-    d.name ?? zone.name,
-    d.crop_type ?? zone.crop_type,
+    nextName,
+    nextCrop,
     nextMin,
     nextTarget,
     d.max_runtime_sec ?? zone.max_runtime_sec,

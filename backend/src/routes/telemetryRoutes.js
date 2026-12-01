@@ -1,8 +1,9 @@
 const express = require('express');
+const jwt = require('jsonwebtoken');
 const { z } = require('zod');
 const config = require('../config');
 const { getDb } = require('../db/database');
-const { requireAuth, requireRole, sendError } = require('../middleware/auth');
+const { canAccessZone, requireAuth, requireRole, sendError } = require('../middleware/auth');
 const { evaluateAndPersistTelemetry } = require('../services/controlEngine');
 const { simulatorService } = require('../services/simulatorService');
 
@@ -28,8 +29,26 @@ function getUserZonesScope(db, user) {
 router.post('/telemetry/ingest', (req, res) => {
   const deviceKey = req.headers['x-device-key'];
   const authHeader = req.headers.authorization || '';
-  if (deviceKey !== config.DEVICE_API_KEY && !authHeader.startsWith('Bearer ')) {
-    return sendError(res, 401, 'UNAUTHORIZED_DEVICE', 'Valid X-Device-Key or Bearer token required.');
+  const db = getDb();
+
+  let bearerUser = null;
+  if (deviceKey !== config.DEVICE_API_KEY) {
+    if (!authHeader.startsWith('Bearer ')) {
+      return sendError(res, 401, 'UNAUTHORIZED_DEVICE', 'Valid X-Device-Key or Bearer token required.');
+    }
+    try {
+      const payload = jwt.verify(authHeader.slice(7).trim(), config.JWT_SECRET);
+      const user = db.prepare('SELECT id, role, is_active FROM users WHERE id = ?').get(payload.sub);
+      if (!user || !user.is_active) {
+        return sendError(res, 401, 'UNAUTHORIZED_DEVICE', 'Invalid or inactive operator token.');
+      }
+      if (!['admin', 'operator', 'technician'].includes(user.role)) {
+        return sendError(res, 403, 'INSUFFICIENT_ROLE', 'Device telemetry injection requires operator, technician, or admin role.');
+      }
+      bearerUser = user;
+    } catch {
+      return sendError(res, 401, 'UNAUTHORIZED_DEVICE', 'Valid X-Device-Key or Bearer token required.');
+    }
   }
 
   const parsed = telemetrySchema.safeParse(req.body);
@@ -37,10 +56,12 @@ router.post('/telemetry/ingest', (req, res) => {
     return sendError(res, 422, 'VALIDATION_ERROR', parsed.error.errors[0].message);
   }
 
-  const db = getDb();
   const zone = db.prepare('SELECT * FROM irrigation_zones WHERE device_id = ?').get(parsed.data.device_id);
   if (!zone) {
     return sendError(res, 404, 'DEVICE_NOT_FOUND', `No irrigation zone bound to device ${parsed.data.device_id}.`);
+  }
+  if (bearerUser && !canAccessZone(bearerUser, zone)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Access denied to this zone device.');
   }
 
   const decision = evaluateAndPersistTelemetry(db, zone, { ...parsed.data, source_type: 'hardware' });
@@ -267,6 +288,10 @@ router.post('/alerts/:alertId/ack', requireAuth, requireRole('admin', 'operator'
   const db = getDb();
   const alert = db.prepare('SELECT * FROM alerts WHERE id = ?').get(Number(req.params.alertId));
   if (!alert) return sendError(res, 404, 'NOT_FOUND', 'Alert not found.');
+  const zone = db.prepare('SELECT * FROM irrigation_zones WHERE id = ?').get(alert.zone_id);
+  if (!zone || !canAccessZone(req.user, zone)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Access denied to acknowledge alerts for this zone.');
+  }
 
   db.prepare('UPDATE alerts SET acknowledged = 1 WHERE id = ?').run(alert.id);
   return res.json({ acknowledged: true, id: alert.id });

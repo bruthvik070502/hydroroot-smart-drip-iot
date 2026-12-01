@@ -38,6 +38,7 @@ export function AdminConsolePage({ embedded = false }: { embedded?: boolean }) {
 
   const [tickets, setTickets] = useState<ContactTicket[]>([]);
   const [ticketFilter, setTicketFilter] = useState('all');
+  const [ticketSearch, setTicketSearch] = useState('');
   const [selectedTicket, setSelectedTicket] = useState<ContactTicket | null>(null);
   const [ticketStatus, setTicketStatus] = useState<'received' | 'in_progress' | 'resolved'>('received');
   const [ticketNotes, setTicketNotes] = useState('');
@@ -54,6 +55,8 @@ export function AdminConsolePage({ embedded = false }: { embedded?: boolean }) {
   });
 
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [auditAction, setAuditAction] = useState('all');
+  const [auditSearch, setAuditSearch] = useState('');
   const [emergencyConfirm, setEmergencyConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -66,9 +69,9 @@ export function AdminConsolePage({ embedded = false }: { embedded?: boolean }) {
       const [ov, uRes, tRes, sRes, aRes] = await Promise.all([
         adminApi.overview(),
         adminApi.users({ q: userSearch, role: roleFilter }),
-        adminApi.tickets({ status: ticketFilter }),
+        adminApi.tickets({ status: ticketFilter, q: ticketSearch }),
         publicApi.services({}),
-        adminApi.auditLogs(),
+        adminApi.auditLogs({ action: auditAction, q: auditSearch }),
       ]);
       setOverview(ov);
       setUsers(uRes.users);
@@ -80,7 +83,7 @@ export function AdminConsolePage({ embedded = false }: { embedded?: boolean }) {
         showToast('error', 'Admin sync error', err.message);
       }
     }
-  }, [userSearch, roleFilter, ticketFilter, showToast]);
+  }, [userSearch, roleFilter, ticketFilter, ticketSearch, auditAction, auditSearch, showToast]);
 
   useEffect(() => {
     refreshAll();
@@ -372,8 +375,17 @@ export function AdminConsolePage({ embedded = false }: { embedded?: boolean }) {
       {/* TAB 3: Contact Inbox */}
       {tab === 'tickets' && (
         <div className="space-y-4">
-          <Card className="p-4 flex items-center gap-3">
+          <Card className="p-4 flex flex-wrap items-center gap-3">
+            <input
+              type="text"
+              value={ticketSearch}
+              onChange={e => setTicketSearch(e.target.value)}
+              placeholder="Search ticket ref, sender, or subject..."
+              aria-label="Search support tickets"
+              className="flex-1 min-w-[200px] rounded-xl border border-[#DDD1C2] bg-[#FFFDFA] px-3 py-2 text-xs"
+            />
             <select
+              aria-label="Filter tickets by status"
               value={ticketFilter}
               onChange={e => setTicketFilter(e.target.value)}
               className="rounded-xl border border-[#DDD1C2] bg-[#FFFDFA] px-3 py-2 text-xs font-medium"
@@ -456,32 +468,67 @@ export function AdminConsolePage({ embedded = false }: { embedded?: boolean }) {
 
       {/* TAB 5: Audit Logs */}
       {tab === 'audit' && (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#F3ECE2] font-semibold uppercase text-[#4A403A]">
-                <tr>
-                  <th className="px-5 py-3">Timestamp</th>
-                  <th className="px-5 py-3">Actor</th>
-                  <th className="px-5 py-3">Action</th>
-                  <th className="px-5 py-3">Target</th>
-                  <th className="px-5 py-3">Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EFE6DA]">
-                {auditLogs.map(a => (
-                  <tr key={a.id} className="hover:bg-[#FAF7F2]">
-                    <td className="px-5 py-3 font-mono whitespace-nowrap">{new Date(a.created_at).toLocaleString()}</td>
-                    <td className="px-5 py-3">{a.actor_email} ({a.actor_role})</td>
-                    <td className="px-5 py-3 font-mono font-bold text-[#C2593F]">{a.action}</td>
-                    <td className="px-5 py-3 font-mono">{a.target_type}:{a.target_id}</td>
-                    <td className="px-5 py-3 font-mono text-[#5C524B]">{a.details_json}</td>
+        <div className="space-y-4">
+          <Card className="p-4 flex flex-wrap items-center gap-3">
+            <input
+              type="text"
+              value={auditSearch}
+              onChange={e => setAuditSearch(e.target.value)}
+              placeholder="Filter by actor email or action..."
+              aria-label="Search audit logs"
+              className="flex-1 min-w-[200px] rounded-xl border border-[#DDD1C2] bg-[#FFFDFA] px-3 py-2 text-xs"
+            />
+            <select
+              aria-label="Filter audit action"
+              value={auditAction}
+              onChange={e => setAuditAction(e.target.value)}
+              className="rounded-xl border border-[#DDD1C2] bg-[#FFFDFA] px-3 py-2 text-xs font-medium"
+            >
+              <option value="all">All Actions</option>
+              <option value="EMERGENCY_STOP">EMERGENCY_STOP</option>
+              <option value="ZONE_CREATED">ZONE_CREATED</option>
+              <option value="ZONE_DELETED">ZONE_DELETED</option>
+              <option value="VALVE_OVERRIDE_OPEN">VALVE_OVERRIDE_OPEN</option>
+              <option value="USER_CREATED">USER_CREATED</option>
+              <option value="ROLE_CHANGED">ROLE_CHANGED</option>
+              <option value="TICKET_UPDATED">TICKET_UPDATED</option>
+            </select>
+          </Card>
+          <Card className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#F3ECE2] font-semibold uppercase text-[#4A403A]">
+                  <tr>
+                    <th className="px-5 py-3">Timestamp</th>
+                    <th className="px-5 py-3">Actor</th>
+                    <th className="px-5 py-3">Action</th>
+                    <th className="px-5 py-3">Target</th>
+                    <th className="px-5 py-3">Details</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+                </thead>
+                <tbody className="divide-y divide-[#EFE6DA]">
+                  {auditLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-5 py-8 text-center text-[#6E635B]">
+                        No matching audit logs found.
+                      </td>
+                    </tr>
+                  ) : (
+                    auditLogs.map(a => (
+                      <tr key={a.id} className="hover:bg-[#FAF7F2]">
+                        <td className="px-5 py-3 font-mono whitespace-nowrap">{new Date(a.created_at).toLocaleString()}</td>
+                        <td className="px-5 py-3">{a.actor_email} ({a.actor_role})</td>
+                        <td className="px-5 py-3 font-mono font-bold text-[#C2593F]">{a.action}</td>
+                        <td className="px-5 py-3 font-mono">{a.target_type}:{a.target_id}</td>
+                        <td className="px-5 py-3 font-mono text-[#5C524B]">{a.details_json}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
       )}
 
       {/* Modals */}

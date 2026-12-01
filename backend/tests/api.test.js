@@ -262,6 +262,50 @@ describe('HydroRoot SmartDrip API & Control Engine', () => {
     const audits = await req('/api/admin/audit-logs', { token: adminLogin.data.access_token });
     assert.equal(audits.status, 200);
     assert.ok(audits.data.audit_logs.some(a => a.action === 'EMERGENCY_STOP'));
+
+    // Security & negative regression checks
+    const forgedTelemetry = await req('/api/telemetry/ingest', {
+      method: 'POST',
+      token: 'forged.invalid.jwt',
+      body: { device_id: 'ESP32-QA-10', raw_adc: 2500 },
+    });
+    assert.equal(forgedTelemetry.status, 401);
+
+    const noAuthZones = await req('/api/zones');
+    assert.equal(noAuthZones.status, 401);
+
+    const missingZone = await req('/api/zones/999999', { token: opLogin.data.access_token });
+    assert.equal(missingZone.status, 404);
+
+    // Agronomist cannot rename zone metadata via PATCH, but can update thresholds
+    const agroLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'meera@greenfarm.io', password: 'AgroPass123!' },
+    });
+    assert.equal(agroLogin.status, 200);
+    const zBefore = await req('/api/zones/1', { token: agroLogin.data.access_token });
+    const agroPatch = await req('/api/zones/1', {
+      method: 'PATCH',
+      token: agroLogin.data.access_token,
+      body: { name: 'Attempted Rename', min_threshold: 36, target_threshold: 62 },
+    });
+    assert.equal(agroPatch.status, 200);
+    assert.equal(agroPatch.data.name, zBefore.data.name);
+
+    // Operator cannot acknowledge an alert belonging to a zone they do not own
+    const secondOp = await req('/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Other Operator', email: 'otherop@farm.io', password: 'Password123' },
+    });
+    assert.equal(secondOp.status, 201);
+    const alertsRes = await req('/api/alerts', { token: adminLogin.data.access_token });
+    if (alertsRes.data.alerts.length > 0) {
+      const ackOther = await req(`/api/alerts/${alertsRes.data.alerts[0].id}/ack`, {
+        method: 'POST',
+        token: secondOp.data.access_token,
+      });
+      assert.equal(ackOther.status, 403);
+    }
   });
 });
 

@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AlertTriangle, Cpu, Play, RotateCcw, Save, Sliders } from 'lucide-react';
+import { AlertTriangle, Cpu, Play, Power, RotateCcw, Save, Sliders } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { telemetryApi, zonesApi } from '../api/endpoints';
 import { ApiClientError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import type { IrrigationZone, SensorReading } from '../types';
+import type { IrrigationLog, IrrigationZone, SensorReading } from '../types';
 import { Button, Card, Input, Select, Skeleton, StateBadge } from '../components/ui/Primitives';
 
 export function ZoneDetailPage() {
@@ -17,6 +17,8 @@ export function ZoneDetailPage() {
 
   const [zone, setZone] = useState<IrrigationZone | null>(null);
   const [readings, setReadings] = useState<SensorReading[]>([]);
+  const [zoneLogs, setZoneLogs] = useState<IrrigationLog[]>([]);
+  const [range, setRange] = useState<'1h' | '6h' | '24h' | '7d'>('24h');
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
@@ -32,9 +34,14 @@ export function ZoneDetailPage() {
 
   const loadZone = useCallback(async () => {
     try {
-      const [z, h] = await Promise.all([zonesApi.get(zoneId), zonesApi.history(zoneId, '24h')]);
+      const [z, h, l] = await Promise.all([
+        zonesApi.get(zoneId),
+        zonesApi.history(zoneId, range),
+        telemetryApi.logs({ zone_id: String(zoneId), limit: 15 }),
+      ]);
       setZone(z);
       setReadings(h.readings);
+      setZoneLogs(l.logs);
       if (z.calibration) {
         setDryRaw(z.calibration.dry_raw);
         setWetRaw(z.calibration.wet_raw);
@@ -46,7 +53,7 @@ export function ZoneDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [zoneId]);
+  }, [zoneId, range]);
 
   useEffect(() => {
     loadZone();
@@ -78,6 +85,19 @@ export function ZoneDetailPage() {
       await loadZone();
     } catch (err) {
       showToast('error', 'Pulse failed', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCloseValve = async () => {
+    setBusy(true);
+    try {
+      const res = await zonesApi.valve(zoneId, 'close', 0, 'Zone Detail manual close');
+      showToast('info', 'Valve closed', res.message);
+      await loadZone();
+    } catch (err) {
+      showToast('error', 'Valve close failed', (err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -175,6 +195,11 @@ export function ZoneDetailPage() {
               <Button size="sm" loading={busy} onClick={handleManualPulse} leftIcon={<Play className="h-3.5 w-3.5" />}>
                 Run Manual Pulse
               </Button>
+              {zone.valve_open && (
+                <Button size="sm" variant="danger" loading={busy} onClick={handleCloseValve} leftIcon={<Power className="h-3.5 w-3.5" />}>
+                  Close Valve
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -183,7 +208,23 @@ export function ZoneDetailPage() {
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Chart */}
         <Card className="lg:col-span-7 p-6">
-          <h2 className="text-base font-bold text-[#1F1916] mb-4">24-Hour Moisture &amp; Hysteresis Band</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h2 className="text-base font-bold text-[#1F1916]">Moisture Trend &amp; Hysteresis Band ({range})</h2>
+            <div className="flex rounded-xl border border-[#DDD1C2] overflow-hidden">
+              {(['1h', '6h', '24h', '7d'] as const).map(r => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setRange(r)}
+                  className={`px-2.5 py-1 text-xs font-semibold ${
+                    range === r ? 'bg-[#C2593F] text-white' : 'bg-[#FFFDFA] text-[#5C524B] hover:bg-[#F3ECE2]'
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData}>
@@ -295,6 +336,51 @@ export function ZoneDetailPage() {
           )}
         </div>
       </div>
+
+      {/* Zone-specific irrigation history table */}
+      <Card className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-[#EFE6DA] px-6 py-4">
+          <div>
+            <h2 className="text-base font-bold text-[#1F1916]">Zone Irrigation &amp; Fault History</h2>
+            <p className="text-xs text-[#6E635B]">Most recent persisted valve actuations, pulses, and safety cutoffs for {zone.name}</p>
+          </div>
+          <Link to="/analytics" className="text-xs font-semibold text-[#C2593F] hover:underline">
+            Full Audit Logs &rarr;
+          </Link>
+        </div>
+        <div className="overflow-x-auto">
+          {zoneLogs.length === 0 ? (
+            <p className="p-6 text-center text-xs text-[#6E635B]">No irrigation events recorded for this zone yet.</p>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F3ECE2] font-semibold uppercase text-[#4A403A] border-b border-[#E6DCD0]">
+                <tr>
+                  <th className="px-5 py-3">Timestamp</th>
+                  <th className="px-5 py-3">Trigger</th>
+                  <th className="px-5 py-3">Action</th>
+                  <th className="px-5 py-3">Moisture</th>
+                  <th className="px-5 py-3">Duration / Volume</th>
+                  <th className="px-5 py-3">Notes</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFE6DA] text-[#3C332D]">
+                {zoneLogs.map(log => (
+                  <tr key={log.id} className="hover:bg-[#FAF7F2]">
+                    <td className="px-5 py-3 font-mono whitespace-nowrap">{new Date(log.created_at).toLocaleString()}</td>
+                    <td className="px-5 py-3 font-mono">{log.trigger_type}</td>
+                    <td className="px-5 py-3 font-mono font-bold text-[#C2593F]">{log.action}</td>
+                    <td className="px-5 py-3 font-mono">
+                      {log.moisture_before}% {log.moisture_after !== null ? `→ ${log.moisture_after}%` : ''}
+                    </td>
+                    <td className="px-5 py-3 font-mono">{log.duration_sec}s / {log.water_liters}L</td>
+                    <td className="px-5 py-3 text-[#5C524B]">{log.notes}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </Card>
     </div>
   );
 }
